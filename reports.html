@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>WealthMate — Reports</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+
+  <!-- Firebase -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+  <style>
+    .report-section {
+      margin-top: 30px;
+    }
+
+    .report-card {
+      background: #fff;
+      padding: 25px;
+      border-radius: 16px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+      margin-bottom: 25px;
+    }
+
+    .report-title {
+      font-size: 20px;
+      font-weight: 700;
+      color: #7b2cbf;
+      margin-bottom: 15px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 15px;
+      font-size: 15px;
+    }
+
+    table th {
+      background: #f3e8ff;
+      padding: 10px;
+      text-align: left;
+      border-radius: 6px;
+    }
+
+    table td {
+      padding: 10px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+
+    .btn-export {
+      background: #7b2cbf;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: none;
+      margin-top: 15px;
+      cursor: pointer;
+      transition: 0.2s ease;
+    }
+
+    .btn-export:hover {
+      transform: scale(1.05);
+      box-shadow: 0 5px 15px rgba(123,44,191,0.25);
+    }
+
+    .summary-box {
+      display: flex;
+      gap: 15px;
+      margin-top: 20px;
+      flex-wrap: wrap;
+    }
+
+    .summary-item {
+      flex: 1;
+      min-width: 220px;
+      background: #f8f5ff;
+      padding: 18px;
+      border-left: 6px solid #7b2cbf;
+      border-radius: 12px;
+    }
+
+    .summary-item h3 {
+      font-size: 18px;
+      margin-bottom: 8px;
+      color: #6a1b9a;
+    }
+
+    .summary-item p {
+      font-size: 16px;
+      font-weight: 600;
+    }
+  </style>
+</head>
+
+<body>
+
+<!-- NAVBAR -->
+<header class="navbar">
+  <div class="nav-inner">
+    <ul class="nav-links">
+      <li><a href="home.html">Home</a></li>
+      <li><a href="login.html">Login</a></li>
+      <li><a href="income.html">Income</a></li>
+      <li><a href="expenses.html">Expenses</a></li>
+      <li><a href="savings.html">Savings</a></li>
+      <li><a href="recommendations.html">Recommendations</a></li>
+      <li><a class="active" href="reports.html">Reports</a></li>
+    </ul>
+
+    <div class="user-info">
+      <span id="userEmail"></span>
+      <button id="logoutBtn" onclick="signOutUser()" style="display:none">Logout</button>
+    </div>
+  </div>
+</header>
+
+<div class="card" style="max-width:1000px;margin:40px auto;">
+  <h2 style="text-align:center;color:#7b2cbf;">Financial Reports</h2>
+  <p style="text-align:center;margin-top:5px;">Analyze your income, expenses, and savings summary</p>
+
+  <!-- Summary -->
+  <div class="summary-box">
+    <div class="summary-item">
+      <h3>Total Income</h3>
+      <p>₹ <span id="sumIncome">0</span></p>
+    </div>
+
+    <div class="summary-item">
+      <h3>Total Expenses</h3>
+      <p>₹ <span id="sumExpenses">0</span></p>
+    </div>
+
+    <div class="summary-item">
+      <h3>Total Savings</h3>
+      <p>₹ <span id="sumSavings">0</span></p>
+    </div>
+  </div>
+
+  <!-- Income Table -->
+  <div class="report-section">
+    <div class="report-card">
+      <h3 class="report-title">Income History</h3>
+      <table id="incomeTable">
+        <thead>
+          <tr>
+            <th>Total Income</th>
+            <th>Tax</th>
+            <th>Policy</th>
+            <th>Loan</th>
+            <th>Date</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+
+      <button class="btn-export" onclick="exportIncomeCSV()">Download Income CSV</button>
+    </div>
+  </div>
+
+  <!-- Expenses Table -->
+  <div class="report-section">
+    <div class="report-card">
+      <h3 class="report-title">Expense History</h3>
+      <table id="expenseTable">
+        <thead>
+          <tr>
+            <th>Electricity</th>
+            <th>Milk</th>
+            <th>Grocery</th>
+            <th>Other</th>
+            <th>Date</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+
+      <button class="btn-export" onclick="exportExpenseCSV()">Download Expense CSV</button>
+    </div>
+  </div>
+
+</div>
+
+<script src="assets/app.js"></script>
+<script>
+  protectPage('login.html');
+
+  auth.onAuthStateChanged(async user => {
+    if (!user) return;
+    const uid = user.uid;
+
+    // Income listener
+    listenIncomeRealtime(incomes => {
+      fillIncomeTable(incomes);
+      updateSummary();
+    });
+
+    // Expense listener
+    listenExpensesRealtime(expenses => {
+      fillExpenseTable(expenses);
+      updateSummary();
+    });
+  });
+
+  // Fill Income Table
+  function fillIncomeTable(data) {
+    const tbody = document.querySelector("#incomeTable tbody");
+    tbody.innerHTML = "";
+
+    data.forEach(d => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>₹${d.total}</td>
+        <td>₹${d.tax}</td>
+        <td>₹${d.policy}</td>
+        <td>₹${d.loan}</td>
+        <td>${formatTimestamp(d.timestamp)}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  // Fill Expense Table
+  function fillExpenseTable(data) {
+    const tbody = document.querySelector("#expenseTable tbody");
+    tbody.innerHTML = "";
+
+    data.forEach(d => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>₹${d.electricity}</td>
+        <td>₹${d.milk}</td>
+        <td>₹${d.grocery}</td>
+        <td>₹${d.other}</td>
+        <td>${formatTimestamp(d.timestamp)}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  // Summary update
+  function updateSummary() {
+    listenIncomeRealtime(incomes => {
+      listenExpensesRealtime(expenses => {
+        const totals = computeTotals(incomes, expenses);
+        document.getElementById("sumIncome").textContent = totals.totalIncome;
+        document.getElementById("sumExpenses").textContent = totals.totalExpenses;
+        document.getElementById("sumSavings").textContent = totals.savings;
+      });
+    });
+  }
+
+  // CSV Export
+  function exportIncomeCSV() {
+    exportTableToCSV("income_report.csv");
+  }
+
+  function exportExpenseCSV() {
+    exportTableToCSV("expense_report.csv");
+  }
+</script>
+
+</body>
+</html>

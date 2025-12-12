@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>WealthMate — Expenses</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+
+  <!-- Fonts & Styles -->
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+
+  <!-- Firebase -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+</head>
+
+<body>
+
+<!-- 🔹 WealthMate Unified Navbar -->
+<header class="navbar">
+  <div class="nav-inner">
+    <ul class="nav-links">
+      <li><a href="home.html">Home</a></li>
+      <li><a href="login.html">Login</a></li>
+      <li><a href="income.html">Income</a></li>
+      <li><a href="expenses.html" class="active">Expenses</a></li>
+      <li><a href="savings.html">Savings</a></li>
+      <li><a href="recommendations.html">Recommendations</a></li>
+      <li><a href="reports.html">Reports</a></li>
+    </ul>
+
+    <div class="user-info">
+      <span id="userEmail"></span>
+      <button id="logoutBtn" onclick="signOutUser()" style="display:none">Logout</button>
+    </div>
+  </div>
+</header>
+
+
+<!-- 💸 EXPENSES CARD -->
+<div class="expenses-wrapper">
+  <div class="expenses-card">
+
+    <h2>Enter Your Expenses</h2>
+
+    <form id="expensesForm">
+
+      <label>Electricity Bill</label>
+      <input id="electricity" type="number" placeholder="₹" value="0">
+
+      <label>Milk Bill</label>
+      <input id="milk" type="number" placeholder="₹" value="0">
+
+      <label>Grocery Bill</label>
+      <input id="grocery" type="number" placeholder="₹" value="0">
+
+      <label>Other Expenses</label>
+      <input id="other" type="number" placeholder="₹" value="0">
+
+      <button type="submit" class="btn-red">Submit Expenses</button>
+
+      <div id="expenses-msg" class="msg"></div>
+
+    </form>
+
+  </div>
+</div>
+
+
+<!-- Scripts -->
+<script src="assets/app.js"></script>
+<script>
+  protectPage('login.html');
+
+  const expensesForm = document.getElementById('expensesForm');
+
+  expensesForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const electricity = document.getElementById('electricity').value || 0;
+    const milk = document.getElementById('milk').value || 0;
+    const grocery = document.getElementById('grocery').value || 0;
+    const other = document.getElementById('other').value || 0;
+
+    try {
+      await saveExpenses({ electricity, milk, grocery, other });
+      document.getElementById('expenses-msg').textContent = 'Saved successfully!';
+      expensesForm.reset();
+    } catch (err) {
+      document.getElementById('expenses-msg').textContent = err.message;
+    }
+  });
+</script>
+
+</body>
+</html>

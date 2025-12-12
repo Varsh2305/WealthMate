@@ -1,0 +1,68 @@
+<!-- home.html -->
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>WealthMate — Home</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="assets/styles.css"><link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+</head>
+<body>
+    <!-- add inside body at top -->
+<header class="navbar">
+  <div class="nav-inner">
+    <ul>
+      <li><a href="home.html">Home</a></li>
+      <li><a href="login.html">Login</a></li>
+      <li><a href="income.html">Income</a></li>
+      <li><a href="expenses.html">Expenses</a></li>
+      <li><a href="savings.html">Savings</a></li>
+      <li><a href="recommendations.html">Recommendations</a></li>
+      <li><a href="reports.html">Reports</a></li>
+    </ul>
+  </div>
+</header>
+<section class="hero">
+  <div class="container">
+    <div class="welcome">Welcome to <span class="brand-green">WealthMate</span></div>
+    <p class="lead">"Take control of your money before it takes control of you."</p>
+    <a href="signup.html" class="btn-pill">Get Started</a>
+    <img src="assets/hero-image.png" alt="money" class="hero-image">
+  </div>
+</section>
+
+
+  <script src="assets/app.js"></script>
+  <script>
+    // Protect this page
+    protectPage('login.html');
+
+    // show live totals on dashboard
+    let incomes = [], expenses = [];
+    listenIncomeRealtime(data => {
+      incomes = data;
+      renderSummary();
+    });
+    listenExpensesRealtime(data => {
+      expenses = data;
+      renderSummary();
+    });
+
+    function renderSummary() {
+      const body = document.getElementById('summaryBody');
+      if (!body) return;
+      const totals = computeTotals(incomes, expenses);
+      body.innerHTML = `
+        <div class="small">Total Income: <strong>₹ ${totals.totalIncome.toFixed(2)}</strong></div>
+        <div class="small">Total Expenses: <strong>₹ ${totals.totalExpenses.toFixed(2)}</strong></div>
+        <div class="small">Estimated Savings: <strong>₹ ${totals.savings.toFixed(2)}</strong></div>
+      `;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>WealthMate — Recommendations (Level-2 AI)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+
+  <!-- Firebase -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+  <style>
+    /* Level-2 extras */
+    .rec-top { display:flex; gap:18px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+    .ai-meta { font-size:14px; color:#475569; }
+    .controls { display:flex; gap:10px; align-items:center; }
+    .speak-btn { background:#7b2cbf; color:#fff; padding:8px 14px; border-radius:20px; border:none; cursor:pointer; }
+    .explain-toggle { background:transparent; border:1px dashed rgba(0,0,0,0.06); padding:6px 10px; border-radius:10px; cursor:pointer; }
+    .reason { margin-top:8px; color:#334155; font-size:14px; display:none; }
+    .scheme-card .reason { display:block; margin-top:12px; color:#334155; font-size:14px; }
+    .priority-badge { display:inline-block; background:#f1f5f9; color:#0f172a; padding:6px 10px; border-radius:999px; font-weight:700; margin-left:8px; font-size:13px; }
+    .small-note { font-size:13px; color:#64748b; margin-top:8px; }
+  </style>
+</head>
+<body>
+
+<header class="navbar">
+  <div class="nav-inner">
+    <ul class="nav-links">
+      <li><a href="home.html">Home</a></li>
+      <li><a href="login.html">Login</a></li>
+      <li><a href="income.html">Income</a></li>
+      <li><a href="expenses.html">Expenses</a></li>
+      <li><a href="savings.html">Savings</a></li>
+      <li><a class="active" href="recommendations.html">Recommendations</a></li>
+      <li><a href="reports.html">Reports</a></li>
+    </ul>
+
+    <div class="user-info">
+      <span id="userEmail"></span>
+      <button id="logoutBtn" onclick="signOutUser()" style="display:none">Logout</button>
+    </div>
+  </div>
+</header>
+
+<div class="card" style="max-width:920px; margin:36px auto;">
+  <div class="rec-top">
+    <div>
+      <h2 class="h1" style="color:#7b2cbf; margin-bottom:6px;">AI-Powered Recommendations</h2>
+      <div class="ai-meta">Personalized advice — analyzes income, deductions & historical spending.</div>
+    </div>
+
+    <div class="controls">
+      <button id="speakAll" class="speak-btn" title="Read recommendations aloud">🔊 Speak</button>
+      <button id="exportText" class="btn-pill" title="Copy insight text">Copy Insights</button>
+    </div>
+  </div>
+
+  <div style="margin-top:18px;">
+    <p><strong>Total Income:</strong> ₹<span id="totalIncome">0</span></p>
+    <p><strong>Total Deductions:</strong> ₹<span id="totalDeductions">0</span></p>
+    <p><strong>Remaining:</strong> ₹<span id="remaining">0</span></p>
+  </div>
+
+  <hr style="margin:18px 0;">
+
+  <div id="recommendationsContainer"></div>
+
+  <div style="margin-top:18px;">
+    <h4 style="color:#475569; margin-bottom:8px;">Budget Targets</h4>
+    <div id="budgetTargets" class="small-note">Calculating...</div>
+  </div>
+
+  <div style="margin-top:14px;">
+    <h4 style="color:#475569; margin-bottom:8px;">Next-month expense prediction</h4>
+    <div id="prediction" class="small-note">Calculating trend...</div>
+  </div>
+
+  <div style="margin-top:20px; text-align:center;">
+    <button id="toggleMore" class="explore-btn">Explore More Schemes</button>
+  </div>
+
+  <div id="moreSchemes" style="margin-top:18px;"></div>
+</div>
+
+<script src="assets/app.js"></script>
+
+<script>
+/* Level-2 AI Recommendations Script
+   - compatible with Firestore structure: users/{uid}/income (collection of entries)
+                                         users/{uid}/expenses (collection of entries)
+   - computes historical monthly totals and produces advanced suggestions
+*/
+
+protectPage('login.html');
+
+async function fetchAllUserData(uid) {
+  // fetch all incomes and expenses docs (arrays)
+  const incomeSnap = await db.collection('users').doc(uid).collection('income').orderBy('timestamp','asc').get();
+  const incomes = incomeSnap.docs.map(d => ({ id: d.id, ...(d.data()) }));
+
+  const expSnap = await db.collection('users').doc(uid).collection('expenses').orderBy('timestamp','asc').get();
+  const expenses = expSnap.docs.map(d => ({ id: d.id, ...(d.data()) }));
+
+  return { incomes, expenses };
+}
+
+function groupByMonth(arr, fieldListForSum) {
+  // expects each doc to have timestamp (Firestore Timestamp) or .timestamp as Date
+  // returns array of { monthKey: 'YYYY-MM', total: number, breakdown: {... } }
+  const map = {};
+  arr.forEach(doc => {
+    let ts = doc.timestamp;
+    let date = ts && ts.toDate ? ts.toDate() : (ts instanceof Date ? ts : new Date());
+    const key = date.getFullYear() + '-' + String(date.getMonth()+1).padStart(2,'0');
+    if (!map[key]) map[key] = { monthKey: key, count:0, total:0, breakdown: {} };
+    map[key].count++;
+    // sum fields
+    let subtotal = 0;
+    fieldListForSum.forEach(f => {
+      const v = Number(doc[f] || 0);
+      subtotal += v;
+      map[key].breakdown[f] = (map[key].breakdown[f] || 0) + v;
+    });
+    map[key].total += subtotal;
+  });
+  // convert to sorted array
+  return Object.values(map).sort((a,b)=> a.monthKey.localeCompare(b.monthKey));
+}
+
+// simple linear regression for prediction: predict next month's total based on monthly totals
+function linearPredict(monthlyTotals) {
+  // x = 0,1,2,... y = totals
+  if (!monthlyTotals || monthlyTotals.length < 2) {
+    const last = monthlyTotals && monthlyTotals.length ? monthlyTotals[monthlyTotals.length-1] : 0;
+    return Math.round(last || 0);
+  }
+  const n = monthlyTotals.length;
+  const xs = monthlyTotals.map((v,i)=>i);
+  const ys = monthlyTotals.map(v=>v);
+  const sumX = xs.reduce((s,a)=>s+a,0);
+  const sumY = ys.reduce((s,a)=>s+a,0);
+  const sumXY = xs.reduce((s,a,i)=>s + a*ys[i],0);
+  const sumXX = xs.reduce((s,a)=>s + a*a,0);
+  const slope = (n*sumXY - sumX*sumY) / (n*sumXX - sumX*sumX || 1);
+  const intercept = (sumY - slope*sumX)/n;
+  const nextX = n;
+  const pred = intercept + slope*nextX;
+  return Math.round(Math.max(0,pred));
+}
+
+// compute volatility (std dev) of monthly totals
+function stddev(values) {
+  if (!values.length) return 0;
+  const mean = values.reduce((s,a)=>s+a,0)/values.length;
+  const varr = values.reduce((s,a)=>s + Math.pow(a-mean,2),0)/values.length;
+  return Math.sqrt(varr);
+}
+
+// priority score combining signals
+function computePriorityScore({ remaining, savingsRate, expenseVolatility, recommendationTypeWeight }) {
+  // score 0-100
+  // more remaining, higher score for growth instruments; low remaining but low volatility -> RD
+  let score = 0;
+  score += Math.min(40, remaining/100); // every 100 INR gives 0.4 points, capped
+  score += (savingsRate>0? Math.min(25, savingsRate*100):0); // savingsRate * 100 scaled
+  // penalize high volatility if recommending safe instruments
+  score -= Math.min(20, expenseVolatility/1000); 
+  score += recommendationTypeWeight || 0; // small boost depending on rec type
+  return Math.round(Math.max(0, Math.min(100, score)));
+}
+
+// GPT-like natural sentence generator (template-based)
+function explainTemplate(rec) {
+  // rec: {title, desc, reasonFactors}
+  const lines = [];
+  lines.push(`${rec.title}: ${rec.desc}`);
+  if (rec.reasonFactors && rec.reasonFactors.length) {
+    lines.push('Why this recommendation?');
+    rec.reasonFactors.forEach((r,i)=>{
+      lines.push(`${i+1}. ${r}`);
+    });
+  }
+  // suggested action
+  if (rec.suggestedAction) lines.push(`Suggested action: ${rec.suggestedAction}`);
+  return lines.join(' ');
+}
+
+// speak text using Web Speech API
+function speakText(text) {
+  if (!("speechSynthesis" in window)) return alert("Speech not supported in this browser.");
+  const ut = new SpeechSynthesisUtterance(text);
+  ut.rate = 1.0;
+  ut.pitch = 1.0;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(ut);
+}
+
+// build UI card (with explain toggle)
+function buildCard(container, rec, priority) {
+  const card = document.createElement('div');
+  card.className = 'scheme-card animated-card';
+  card.style.background = rec.bg;
+  card.style.borderLeft = `6px solid ${rec.border || '#ccc'}`;
+  card.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;">
+      <div>
+        <h3>${rec.emoji || ''} ${rec.title} <span class="priority-badge">P ${priority}</span></h3>
+        <p style="margin-top:6px;">${rec.desc}</p>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end">
+        <button class="explain-toggle">Explain</button>
+        <button class="speak-btn-small" title="Speak this recommendation">🔈</button>
+      </div>
+    </div>
+    <div class="reason" aria-hidden="true">${rec.explanation || ''}</div>
+  `;
+  container.appendChild(card);
+  // show animation
+  setTimeout(()=> card.classList.add('show'), 120);
+
+  // interactions
+  const explainBtn = card.querySelector('.explain-toggle');
+  const reasonDiv = card.querySelector('.reason');
+  explainBtn.onclick = ()=> {
+    const ok = reasonDiv.style.display === 'block';
+    reasonDiv.style.display = ok ? 'none' : 'block';
+    explainBtn.textContent = ok ? 'Explain' : 'Hide';
+  };
+  const speakBtn = card.querySelector('.speak-btn-small');
+  speakBtn.onclick = ()=> speakText(rec.explanation || explainTemplate(rec));
+}
+
+// main loader
+async function loadLevel2Recommendations() {
+  const user = auth.currentUser;
+  if (!user) return;
+  const uid = user.uid;
+
+  // fetch saved docs
+  const { incomes, expenses } = await fetchAllUserData(uid);
+
+  // compute latest totals (use latest income doc for base income values)
+  const latestIncome = incomes.length ? incomes[incomes.length-1] : { total:0, tax:0, policy:0, loan:0 };
+  const latestExpense = expenses.length ? expenses[expenses.length-1] : { electricity:0, milk:0, grocery:0, other:0 };
+
+  const totalIncome = Number(latestIncome.total || 0);
+  const totalDeductions = Number(latestIncome.tax||0) + Number(latestIncome.policy||0) + Number(latestIncome.loan||0)
+                        + Number(latestExpense.electricity||0) + Number(latestExpense.milk||0)
+                        + Number(latestExpense.grocery||0) + Number(latestExpense.other||0);
+  const remaining = totalIncome - totalDeductions;
+
+  // update summary UI
+  document.getElementById('totalIncome').textContent = totalIncome;
+  document.getElementById('totalDeductions').textContent = totalDeductions;
+  document.getElementById('remaining').textContent = remaining;
+
+  // historical monthly grouping for prediction (use incomes and expenses monthly totals)
+  const incomeMonths = groupByMonth(incomes, ['total','tax','policy','loan']);
+  const expenseMonths = groupByMonth(expenses, ['electricity','milk','grocery','other']);
+
+  // monthly expense totals array for regression
+  const expenseTotals = expenseMonths.map(m => m.total);
+  const predictedNextExpense = linearPredict(expenseTotals);
+
+  const vol = stddev(expenseTotals);
+
+  // Budget targets (rule-of-thumb)
+  // essentials = sum of electricity+milk+grocery from latest expense
+  const essentials = Number(latestExpense.electricity||0) + Number(latestExpense.milk||0) + Number(latestExpense.grocery||0);
+  const essentialsPct = totalIncome ? Math.round((essentials/totalIncome)*100) : 0;
+  const suggestedSavingsPct = (remaining / totalIncome) >= 0.35 ? 30 : 15; // simple suggestion
+
+  document.getElementById('budgetTargets').textContent =
+    `Essentials: ${essentialsPct}% of income. Suggested monthly saving target: ${suggestedSavingsPct}% of income.`;
+
+  document.getElementById('prediction').textContent =
+    `Predicted next-month expenses: ₹ ${predictedNextExpense} (volatility: ${Math.round(vol)})`;
+
+  // Build AI insight cards
+  // gather expenseData object
+  const expenseData = {
+    electricity: Number(latestExpense.electricity||0),
+    milk: Number(latestExpense.milk||0),
+    grocery: Number(latestExpense.grocery||0),
+    other: Number(latestExpense.other||0)
+  };
+
+  const savingsRate = totalIncome ? (remaining/totalIncome) : 0;
+
+  // call lightweight AI rule engine
+  const aiCards = aiBasedRecommendations(totalIncome, totalDeductions, remaining, expenseData, {
+    predictedNextExpense, vol, essentialsPct, savingsRate
+  });
+
+  // compute score + explanation for each rec
+  const container = document.getElementById('recommendationsContainer');
+  container.innerHTML = '';
+
+  // compute priority for each and create full explanation
+  const scored = aiCards.map((c, idx) => {
+    const typeWeight = (c.type === 'growth')? 8 : (c.type === 'balanced')? 5 : 2;
+    const score = computePriorityScore({ remaining, savingsRate, expenseVolatility: vol, recommendationTypeWeight: typeWeight });
+    // assemble explanation factors
+    const factors = [];
+    if (c.reason) factors.push(c.reason);
+    if (c.why && c.why.length) factors.push(...c.why);
+    // more context sentences
+    const explanation = explainTemplate({
+      title: c.title,
+      desc: c.desc,
+      reasonFactors: factors,
+      suggestedAction: c.suggestedAction || ''
+    });
+    return { rec: c, score, explanation };
+  });
+
+  // sort by score desc
+  scored.sort((a,b)=> b.score - a.score);
+
+  // add cards to UI
+  for (const s of scored) {
+    const r = {
+      title: s.rec.title,
+      desc: s.rec.desc,
+      emoji: s.rec.emoji,
+      bg: s.rec.bg,
+      border: s.rec.border,
+      explanation: s.explanation,
+      suggestedAction: s.rec.suggestedAction
+    };
+    buildCard(container, r, s.score);
+  }
+
+  // add expandable extra schemes (same as before)
+  const extra = [
+    { bg:'#fff7e6', border:'#f4a261', icon:'🪙', title:'Post Office MIS', desc:'Guaranteed monthly income, low risk.' },
+    { bg:'#e8faff', border:'#06b6d4', icon:'🛡️', title:'National Savings Certificate (NSC)', desc:'Govt-backed 5-year savings.' },
+    { bg:'#ffe6f7', border:'#d63384', icon:'🏡', title:'Sukanya Samriddhi Yojana', desc:'High returns for girl child plan.' }
+  ];
+  const more = document.getElementById('moreSchemes');
+  more.innerHTML = '';
+  extra.forEach(e => addCardMore(e.bg, e.border, e.icon, e.title, e.desc));
+
+  // speak all aggregated explanation
+  document.getElementById('speakAll').onclick = ()=>{
+    const topTexts = scored.slice(0,3).map(s=> s.explanation ).join(' ');
+    speakText(topTexts);
+  };
+
+  // copy combined insights text
+  document.getElementById('exportText').onclick = ()=>{
+    const text = scored.map(s=> s.explanation ).join('\n\n');
+    navigator.clipboard.writeText(text).then(()=> alert('Insights copied to clipboard'));
+  };
+}
+
+// AI rule engine: returns array of candidate recs with metadata
+function aiBasedRecommendations(total, deductions, remaining, expenseData, ctx = {}) {
+  const income = total;
+  const savingsRate = income? (remaining / income) : 0;
+  const cards = [];
+
+  // 1. If negative remaining: emergency actions first
+  if (remaining <= 0) {
+    cards.push({
+      title: 'Emergency: Reduce Spending',
+      desc: 'Your expenses exceed income. Prioritize essential payments and stop new investments until balanced.',
+      emoji: '⚠️',
+      bg: '#ffe8e8',
+      border: '#e63946',
+      type: 'safe',
+      reason: 'Expenses currently exceed income; immediate cashflow improvement is required.',
+      why: ['Stop discretionary purchases','Delay large EMIs if possible'],
+      suggestedAction: 'Cut non-essential spending by 20% and re-evaluate after 1 month.'
+    });
+  }
+
+  // 2. High savings -> growth + tax efficient
+  if (savingsRate >= 0.35) {
+    cards.push({
+      title: 'Diversify: SIP + PPF + ELSS',
+      desc: 'You have strong savings capacity. Allocate across SIPs for growth and PPF/ELSS for tax benefits.',
+      emoji: '💹',
+      bg: '#e6f0ff',
+      border: '#2a59d8',
+      type: 'growth',
+      reason: `High savings rate (${Math.round(savingsRate*100)}% of income).`,
+      why: ['Consider 60% equity SIPs, 30% debt/PPF, 10% ELSS for tax saving'],
+      suggestedAction: 'Start SIP of 10-20% of monthly remaining towards equities.'
+    });
+  }
+
+  // 3. Moderate savings -> balanced
+  if (savingsRate >= 0.15 && savingsRate < 0.35) {
+    cards.push({
+      title: 'Balanced: SIP + RD',
+      desc: 'Moderate savings rate. Mix SIPs for long-term growth and RD for short-term stability.',
+      emoji: '📈',
+      bg: '#e8fce8',
+      border: '#2a9d8f',
+      type: 'balanced',
+      reason: 'Savings are steady but growth capacity moderate.',
+      why: ['Start SIP of 5-10% of income','Keep an RD for 6-12 months emergency buffer'],
+      suggestedAction: 'Allocate a monthly SIP of ₹1000–₹2000 depending on disposable income.'
+    });
+  }
+
+  // 4. Low savings but positive -> start small RD + budget focus
+  if (savingsRate > 0 && savingsRate < 0.15) {
+    cards.push({
+      title: 'Start Small: RD & Budget Plan',
+      desc: 'Begin with small RDs and cut discretionary spend to grow the saving rate.',
+      emoji: '💰',
+      bg: '#fff7e6',
+      border: '#f4a261',
+      type: 'safe',
+      reason: 'Low current savings rate; small, consistent steps reduce risk.',
+      why: ['Automate small RD of ₹500–₹1000','Track monthly spends to reduce leakages'],
+      suggestedAction: 'Automate ₹500 monthly RD and review in 3 months.'
+    });
+  }
+
+  // 5. Expense-specific suggestions
+  if (expenseData.grocery > 0.2 * income) {
+    cards.push({
+      title: 'Optimize Groceries',
+      desc: 'Grocery spending is high vs income; consider bulk buys, coupons and meal planning.',
+      emoji: '🛒',
+      bg: '#e8faff',
+      border: '#06b6d4',
+      type: 'cost-cut',
+      reason: `Grocery is ${Math.round((expenseData.grocery/income)*100)}% of income.`,
+      why: ['Switch to weekly bulk purchases','Use store discount days'],
+      suggestedAction: 'Reduce grocery spend by 10% this month and track results.'
+    });
+  }
+
+  if (expenseData.electricity > 0.1 * income) {
+    cards.push({
+      title: 'Lower Electricity Bills',
+      desc: 'High electricity usage detected; energy-efficient appliances and usage habits help.',
+      emoji: '💡',
+      bg: '#fff7e6',
+      border: '#fcbf49',
+      type: 'cost-cut',
+      reason: `Electricity is ${Math.round((expenseData.electricity/income)*100)}% of income.`,
+      why: ['Switch off idle loads','Use LED bulbs and efficient AC settings'],
+      suggestedAction: 'Target a 10% reduction in electricity usage.'
+    });
+  }
+
+  // 6. Predicted next-month expense driven rec
+  if (ctx.predictedNextExpense && ctx.predictedNextExpense > income*0.6) {
+    cards.push({
+      title: 'Prepare for higher upcoming expenses',
+      desc: `Predicted next-month expenses ₹${ctx.predictedNextExpense}. Keep a buffer or temporary cutbacks.`,
+      emoji: '📉',
+      bg: '#fff1f0',
+      border: '#fb7185',
+      type: 'safe',
+      reason: 'Trend suggests rising monthly expenses vs income.',
+      why: ['Increase emergency buffer','Delay discretionary purchases'],
+      suggestedAction: 'Hold off on new investments next month until trend stabilizes.'
+    });
+  }
+
+  // Always include three baseline schemes (RD, SIP, PPF) to satisfy minimum requirement
+  const baseline = [
+    {
+      title:'Recurring Deposit (RD)',
+      desc:'Low-risk monthly saving with fixed returns.',
+      emoji:'💰', bg:'#f3e8ff', border:'#b5179e', type:'safe',
+      reason:'Good for stable short-term parking of funds', why:[], suggestedAction:'Start with ₹500–₹2000 per month'
+    },
+    {
+      title:'Mutual Funds (SIP)',
+      desc:'Start SIPs for long-term wealth creation.',
+      emoji:'📈', bg:'#e8fce8', border:'#2a9d8f', type:'growth',
+      reason:'Suitable if you want periodic investment into markets', why:[], suggestedAction:'Start SIP ₹500 monthly and increase gradually'
+    },
+    {
+      title:'Public Provident Fund (PPF)',
+      desc:'Long-term safe tax-saving instrument.',
+      emoji:'🏛️', bg:'#e6f0ff', border:'#2a59d8', type:'balanced',
+      reason:'Ideal for long-term safe returns and tax benefits', why:[], suggestedAction:'Consider yearly lumpsum or monthly deposits'
+    }
+  ];
+
+  // merge deduplicating by title (cards earlier may include baseline)
+  const titles = new Set(cards.map(c=>c.title));
+  baseline.forEach(b => { if (!titles.has(b.title)) cards.push(b); });
+
+  // final order: keep as is (will be scored & sorted later)
+  return cards;
+}
+
+/* UI helpers for extra schemes (same as earlier) */
+function addCardMore(bg, border, emoji, title, desc) {
+  const more = document.getElementById('moreSchemes');
+
+  const card = document.createElement('div');
+  card.className = 'scheme-card small-card animated-card';
+  card.style.background = bg;
+  card.style.borderLeft = `6px solid ${border}`;
+
+  const contentText = `${title}. ${desc}`;
+
+  card.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+      <div style="flex:1;">
+        <h3>${emoji} ${title}</h3>
+        <p>${desc}</p>
+      </div>
+      <button class="speak-btn-small" title="Speak this scheme">🔊</button>
+    </div>
+  `;
+
+  more.appendChild(card);
+
+  // Animation
+  setTimeout(() => card.classList.add("show"), 100);
+
+  // Add voice functionality
+  const speakButton = card.querySelector(".speak-btn-small");
+  speakButton.onclick = () => speakText(contentText);
+}
+
+
+// On page load, get data and render
+auth.onAuthStateChanged(user=>{
+  if (user) loadLevel2Recommendations();
+});
+
+// Toggle more schemes
+document.addEventListener('click',(e)=>{
+  if (e.target && e.target.id === 'toggleMore') {
+    document.getElementById('moreSchemes').classList.toggle('show-more');
+  }
+});
+</script>
+
+</body>
+</html>

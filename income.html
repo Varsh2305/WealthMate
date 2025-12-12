@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>WealthMate — Income</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <!-- Fonts & Styles -->
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+</head>
+
+<body>
+  <!-- 🔹 WealthMate Unified Navbar -->
+  <header class="navbar">
+    <div class="nav-inner">
+      <!-- Left Navigation -->
+      <ul class="nav-links">
+        <li><a href="home.html">Home</a></li>
+        <li><a href="login.html">Login</a></li>
+        <li><a href="income.html" class="active">Income</a></li>
+        <li><a href="expenses.html">Expenses</a></li>
+        <li><a href="savings.html">Savings</a></li>
+        <li><a href="recommendations.html">Recommendations</a></li>
+        <li><a href="reports.html">Reports</a></li>
+      </ul>
+
+      <!-- Right: User Info -->
+      <div class="user-info">
+        <span id="userEmail"></span>
+        <button id="logoutBtn" onclick="signOutUser()" style="display:none">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 💰 Income Card -->
+  <div class="income-wrapper">
+    <div class="income-card">
+      <h2>Enter Your Income Details</h2>
+      <form id="incomeForm">
+        <label>Total Monthly Income</label>
+        <input id="totalIncome" type="number" placeholder="Enter total income" required>
+
+        <div class="form-grid">
+          <div>
+            <label>Income Tax</label>
+            <input id="incomeTax" type="number" placeholder="Enter tax amount" value="0">
+          </div>
+          <div>
+            <label>Policy Deduction</label>
+            <input id="policy" type="number" placeholder="Enter policy amount" value="0">
+          </div>
+        </div>
+
+        <label>Loan EMI</label>
+        <input id="loan" type="number" placeholder="Enter loan EMI" value="0">
+
+        <p class="balance">Remaining Balance: ₹<span id="remaining">0</span></p>
+
+        <button type="submit" class="btn-green">Submit Income</button>
+        <div id="income-msg" class="msg"></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="assets/app.js"></script>
+  <script>
+    protectPage('login.html');
+
+    // Update remaining balance dynamically
+    const inputs = ['totalIncome', 'incomeTax', 'policy', 'loan'];
+    inputs.forEach(id => {
+      document.getElementById(id).addEventListener('input', updateBalance);
+    });
+
+    function updateBalance() {
+      const total = parseFloat(document.getElementById('totalIncome').value) || 0;
+      const tax = parseFloat(document.getElementById('incomeTax').value) || 0;
+      const policy = parseFloat(document.getElementById('policy').value) || 0;
+      const loan = parseFloat(document.getElementById('loan').value) || 0;
+      const remaining = total - (tax + policy + loan);
+      document.getElementById('remaining').textContent = remaining >= 0 ? remaining : 0;
+    }
+
+    // Save income
+    const incomeForm = document.getElementById('incomeForm');
+    incomeForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      const total = document.getElementById('totalIncome').value || 0;
+      const tax = document.getElementById('incomeTax').value || 0;
+      const policy = document.getElementById('policy').value || 0;
+      const loan = document.getElementById('loan').value || 0;
+      try {
+        await saveIncome({ total, tax, policy, loan });
+        document.getElementById('income-msg').textContent = 'Saved successfully!';
+        incomeForm.reset();
+        updateBalance();
+      } catch (err) {
+        document.getElementById('income-msg').textContent = err.message;
+      }
+    });
+  </script>
+</body>
+</html>

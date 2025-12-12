@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>WealthMate — Login</title>
+
+  <!-- Font & Styles -->
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+  <style>
+      body { font-family: 'Poppins', sans-serif; }
+    </style>
+
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+</head>
+
+<body>
+  <!-- Navigation Bar -->
+  <header class="navbar">
+    <div class="nav-inner">
+      <ul class="nav-links">
+        <li><a href="home.html">Home</a></li>
+        <li><a href="login.html" class="active">Login</a></li>
+        <li><a href="income.html">Income</a></li>
+        <li><a href="expenses.html">Expenses</a></li>
+        <li><a href="savings.html">Savings</a></li>
+        <li><a href="recommendations.html">Recommendations</a></li>
+        <li><a href="reports.html">Reports</a></li>
+      </ul>
+
+      <!-- User Info Section -->
+      <div class="user-info">
+        
+        <button id="logoutBtn" onclick="signOutUser()" style="display:none">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Login Card -->
+  <div class="login-wrapper">
+    <div class="login-card">
+      <h3>Login to WealthMate</h3>
+      <form id="loginForm" onsubmit="handleLogin(event)">
+        <label>Email</label>
+        <input id="email" type="email" placeholder="Enter your email" required>
+
+        <label>Password</label>
+        <input id="password" type="password" placeholder="Enter your password" required>
+
+        <div id="login-msg" class="small" style="color:#E63946; margin-top:5px;"></div>
+
+        <button type="submit" class="btn-full blue" style="margin-top:15px;">Login</button>
+        <div style="margin-top:10px;">
+          <a href="signup.html" style="font-size:14px; color:#1E4DD8; text-decoration:none;">Create account</a>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Firebase Auth Logic -->
+  <script src="assets/app.js"></script>
+  <script>
+    // Show user email & logout when logged in
+    auth.onAuthStateChanged(user => {
+      const userEmail = document.getElementById("userEmail");
+      const logoutBtn = document.getElementById("logoutBtn");
+      if (user) {
+        userEmail.textContent = user.email;
+        logoutBtn.style.display = "inline-block";
+      } else {
+        userEmail.textContent = "";
+        logoutBtn.style.display = "none";
+      }
+    });
+
+    // Login Handler
+    function handleLogin(e) {
+      e.preventDefault();
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+
+      auth.signInWithEmailAndPassword(email, password)
+        .then(() => (window.location.href = "home.html"))
+        .catch(err => {
+          document.getElementById("login-msg").textContent = err.message;
+        });
+    }
+  </script>
+</body>
+</html>
